@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.local
+cookies.txt
+*.cookies.txt
+data/
+tmp/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.pytest_cache/
+dist/
+*.egg-info/
+.DS_Store
