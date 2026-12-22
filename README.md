@@ -8,6 +8,7 @@
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0?logo=telegram&logoColor=white)](https://docs.aiogram.dev/)
 [![uv](https://img.shields.io/badge/uv-ready-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![CI](https://github.com/scar-day/sporiler/actions/workflows/ci.yml/badge.svg)](https://github.com/scar-day/sporiler/actions/workflows/ci.yml)
+[![Docker](https://github.com/scar-day/sporiler/actions/workflows/docker.yml/badge.svg)](https://github.com/scar-day/sporiler/pkgs/container/sporiler)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 Свой асинхронный пайплайн вместо медленного `spotdl`:<br/>
@@ -103,6 +104,27 @@ Telegram Bot API разрешает заменять inline-сообщение �
 ```bash
 uv run python -m bot.main
 ```
+
+### 6. Запуск через Docker (`ghcr.io`)
+
+Готовый multi-arch образ (`linux/amd64`, `linux/arm64`) с `ffmpeg` и `deno` публикуется в GitHub Container Registry:
+
+```bash
+docker run -d \
+  --name sporiler \
+  --restart unless-stopped \
+  --env-file .env \
+  -v $(pwd)/data:/app/data \
+  ghcr.io/scar-day/sporiler:latest
+```
+
+Или через [docker-compose.yml](docker-compose.yml):
+
+```bash
+docker compose up -d
+```
+
+> При использовании `cookies.txt` раскомментируй volume `- ./cookies.txt:/app/cookies.txt:ro` в `docker-compose.yml` и укажи `YTDLP_COOKIES_FILE=/app/cookies.txt` в `.env`.
 
 ---
 

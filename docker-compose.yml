@@ -1,0 +1,11 @@
+services:
+  sporiler:
+    image: ghcr.io/scar-day/sporiler:latest
+    container_name: sporiler
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      # Опционально: проброс cookies.txt для YouTube (только чтение)
+      # - ./cookies.txt:/app/cookies.txt:ro
