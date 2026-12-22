@@ -117,7 +117,7 @@ docker run -d \
   --name sporiler \
   --restart unless-stopped \
   --env-file .env \
-  -v $(pwd)/data:/app/data \
+  -v sporiler_data:/app/data \
   ghcr.io/scar-day/sporiler:latest
 ```
 

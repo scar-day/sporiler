@@ -6,6 +6,9 @@ services:
     env_file:
       - .env
     volumes:
-      - ./data:/app/data
+      - sporiler_data:/app/data
       # Опционально: проброс cookies.txt для YouTube (только чтение)
       # - ./cookies.txt:/app/cookies.txt:ro
+
+volumes:
+  sporiler_data:
