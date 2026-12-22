@@ -784,7 +784,7 @@ class MusicSearchService:
         return tracks
 
     # ------------------------------------------------------------------
-    # iTunes Search API (zero-auth ultra-fast metadata fallback)
+    # iTunes Search API (zero-auth metadata fallback)
     # ------------------------------------------------------------------
 
     async def _search_itunes(self, query: str, limit: int) -> list[TrackInfo]:

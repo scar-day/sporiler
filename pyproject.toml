@@ -1,7 +1,7 @@
 [project]
 name = "sporiler"
 version = "0.1.0"
-description = "Ultra-fast Telegram inline bot for searching and downloading Spotify music"
+description = "Telegram inline bot for searching and downloading tracks from music platforms"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "scar-day", email = "alexeyishutov@gmail.com" }]

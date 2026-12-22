@@ -1,1 +1,1 @@
-"""Sporiler - ultra-fast Spotify inline music bot for Telegram."""
+"""Sporiler - Telegram inline bot for downloading tracks from music platforms."""

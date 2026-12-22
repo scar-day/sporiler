@@ -32,7 +32,7 @@ class LyricsResult:
 
 
 class LyricsService:
-    """Ultra-fast lyrics fetcher (LRCLIB primary + YT Music fallback) with in-memory TTL cache."""
+    """Lyrics fetcher (LRCLIB primary + YT Music fallback) with in-memory TTL cache."""
 
     def __init__(
         self,

@@ -2,7 +2,7 @@
 
 # 🎧 Sporiler
 
-**Ультрабыстрый Telegram inline-бот для поиска и скачивания музыки из Spotify и YouTube**
+**Telegram бот со скачкой треков с площадок (Spotify, YouTube Music, YouTube)**
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![aiogram](https://img.shields.io/badge/aiogram-3.x-2CA5E0?logo=telegram&logoColor=white)](https://docs.aiogram.dev/)
