@@ -21,7 +21,7 @@ from bot.config import Settings
 from bot.models import TrackInfo
 from bot.services.downloader import DownloadError
 from bot.services.lyrics import LyricsService
-from bot.services.pipeline import AudioPipeline
+from bot.services.pipeline import AudioPipeline, CooldownError
 from bot.services.search import MusicSearchService
 from bot.utils.formatting import (
     escape_html,
@@ -254,6 +254,13 @@ async def _fulfill_inline_message(
         )
         await bot.edit_message_media(inline_message_id=inline_message_id, media=media)
         await pipeline.cleanup_storage_message(bot, resolved.storage_message_id)
+    except CooldownError as exc:
+        await _safe_edit_text(
+            bot,
+            inline_message_id,
+            f"⏳ <b>{escape_html(track.display_title)}</b>\n<i>{escape_html(str(exc))}</i>",
+            reply_markup=_retry_markup(track_key),
+        )
     except DownloadError as exc:
         logger.warning("Inline download failed for %s: %s", track_key, exc)
         await _safe_edit_text(

@@ -13,9 +13,18 @@ from bot.config import Settings
 from bot.models import DownloadedAudio, DownloadTiming, ResolvedAudio, TrackInfo
 from bot.services.downloader import DownloadError, FastAudioDownloader
 from bot.services.search import MusicSearchService
+from bot.utils.cooldown import CooldownLimiter
 from bot.utils.formatting import clean_artist_title, safe_filename
 
 logger = logging.getLogger(__name__)
+
+
+class CooldownError(DownloadError):
+    """Raised when a user hits the per-user download cooldown."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        self.retry_after_s = retry_after_s
+        super().__init__(f"Подожди {retry_after_s} сек. перед следующей скачкой.")
 
 
 class AudioPipeline:
@@ -33,6 +42,7 @@ class AudioPipeline:
         self._search = search
         self._downloader = downloader
         self._inflight: dict[str, asyncio.Task[ResolvedAudio]] = {}
+        self._cooldown = CooldownLimiter(settings.download_cooldown_sec)
 
     async def get_track_info(self, track_key: str) -> TrackInfo | None:
         """Resolve TrackInfo from fast in-memory cache, then persistent SQLite metadata."""
@@ -86,6 +96,11 @@ class AudioPipeline:
                 await self._db.record_history(user_id, resolved.cached.track_key)
             return resolved
 
+        # 3. Per-user cooldown applies only to new uncached downloads (cache hits stay instant)
+        wait_s = self._cooldown.try_acquire(user_id)
+        if wait_s > 0:
+            raise CooldownError(wait_s)
+
         task = asyncio.create_task(self._download_and_cache(bot, track, t_start))
         self._inflight[track.key] = task
         try:
@@ -93,6 +108,9 @@ class AudioPipeline:
             if user_id is not None:
                 await self._db.record_history(user_id, resolved.cached.track_key)
             return resolved
+        except Exception:
+            self._cooldown.release(user_id)
+            raise
         finally:
             self._inflight.pop(track.key, None)
 
@@ -202,11 +220,20 @@ class AudioPipeline:
                 exc,
             )
 
-    async def download_direct(self, track: TrackInfo) -> DownloadedAudio:
+    async def download_direct(
+        self, track: TrackInfo, *, user_id: int | None = None
+    ) -> DownloadedAudio:
         """Download audio without requiring STORAGE_CHANNEL_ID (used for DM fallback)."""
-        t_r = time.perf_counter()
-        yt_video_id = await self._search.resolve_yt_video_id(track)
-        resolve_ms = (time.perf_counter() - t_r) * 1000
-        if not yt_video_id:
-            raise DownloadError(f"Не удалось найти аудио для «{track.display_title}»")
-        return await self._downloader.download(track, yt_video_id, resolve_ms=resolve_ms)
+        wait_s = self._cooldown.try_acquire(user_id)
+        if wait_s > 0:
+            raise CooldownError(wait_s)
+        try:
+            t_r = time.perf_counter()
+            yt_video_id = await self._search.resolve_yt_video_id(track)
+            resolve_ms = (time.perf_counter() - t_r) * 1000
+            if not yt_video_id:
+                raise DownloadError(f"Не удалось найти аудио для «{track.display_title}»")
+            return await self._downloader.download(track, yt_video_id, resolve_ms=resolve_ms)
+        except Exception:
+            self._cooldown.release(user_id)
+            raise

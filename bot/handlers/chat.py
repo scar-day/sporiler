@@ -134,7 +134,7 @@ async def _send_track_in_chat(
             await pipeline.cleanup_storage_message(bot, resolved.storage_message_id)
         else:
             # 3. Direct DM fallback (works even without STORAGE_CHANNEL_ID!)
-            downloaded = await pipeline.download_direct(track)
+            downloaded = await pipeline.download_direct(track, user_id=user_id)
             try:
                 filename = f"{safe_filename(track.display_title)}.{downloaded.ext}"
                 thumb = FSInputFile(downloaded.cover_path) if downloaded.cover_path else None

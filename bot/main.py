@@ -58,7 +58,13 @@ async def run() -> None:
         me = await bot.get_me()
         logger.info("==================================================")
         logger.info("Sporiler bot started: @%s (id=%s)", me.username, me.id)
-        logger.info("Bot mode: %s | Audio mode: %s | Workers: %d", settings.bot_mode, settings.audio_format, settings.download_workers)
+        logger.info(
+            "Bot mode: %s | Audio mode: %s | Workers: %d | Cooldown: %ds",
+            settings.bot_mode,
+            settings.audio_format,
+            settings.download_workers,
+            settings.download_cooldown_sec,
+        )
         logger.info(
             "Spotify API: %s",
             "enabled" if settings.has_spotify_credentials else "fallback (YTMusic + iTunes)",

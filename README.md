@@ -9,9 +9,12 @@
 [![uv](https://img.shields.io/badge/uv-ready-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 [![CI](https://github.com/scar-day/sporiler/actions/workflows/ci.yml/badge.svg)](https://github.com/scar-day/sporiler/actions/workflows/ci.yml)
 [![Docker](https://github.com/scar-day/sporiler/actions/workflows/docker.yml/badge.svg)](https://github.com/scar-day/sporiler/pkgs/container/sporiler)
+[![Telegram](https://img.shields.io/badge/Telegram-@sporiler__app-2CA5E0?logo=telegram&logoColor=white)](https://t.me/sporiler_app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Свой асинхронный пайплайн вместо медленного `spotdl`:<br/>
+Публичный инстанс: **https://t.me/sporiler_app**
+
+Свой асинхронный пайплайн вместо `spotdl`:<br/>
 **поиск ~0.8s** · **скачивание без перекодировки** · **кэш `file_id` (< 0.2s)** · **синхронизированные тексты (LRC)**
 
 </div>
@@ -167,6 +170,7 @@ docker compose up -d
 | `AUDIO_FORMAT` | `m4a_fast` | `m4a_fast` (без перекодировки) или `mp3` (192 kbps) |
 | `DOWNLOAD_WORKERS` | `4` | Количество параллельных воркеров `yt-dlp` |
 | `DOWNLOAD_TIMEOUT_SEC` | `25` | Таймаут скачивания одного трека (сек) |
+| `DOWNLOAD_COOLDOWN_SEC` | `60` | Кулдаун на новую скачку на пользователя (сек, `0` = выкл) |
 | `MAX_FILE_SIZE_MB` | `49` | Лимит размера файла для Telegram Bot API |
 | `INLINE_RESULTS_LIMIT` | `10` | Максимум результатов в inline-выдаче (`1..20`) |
 | `SEARCH_CACHE_TTL_SEC` | `600` | TTL кэша поисковых запросов в памяти (сек) |

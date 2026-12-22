@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     # Performance & storage
     download_workers: int = Field(default=4, ge=1, le=16)
     download_timeout_sec: int = Field(default=25, ge=5, le=120)
+    download_cooldown_sec: int = Field(
+        default=60,
+        ge=0,
+        le=3600,
+        description="Per-user cooldown in seconds between uncached track downloads (0 = disabled)",
+    )
     max_file_size_mb: int = Field(default=49, ge=1, le=50)
     temp_dir: Path = Path("./tmp")
     db_path: Path = Path("./data/sporiler.db")
