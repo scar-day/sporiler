@@ -179,38 +179,31 @@ async def handle_inline_query(
     # Check which tracks are already cached in Telegram
     cached_keys = set() if is_lyrics_mode else await db.get_cached_keys([t.key for t in tracks])
 
-    # If ALL tracks are cached (audio mode), return native CachedAudio results (zero edits!)
-    if not is_lyrics_mode and len(cached_keys) == len(tracks):
-        cached_results = []
-        for t in tracks:
+    # Return native CachedAudio directly for cached tracks (zero placeholder, instant send,
+    # works even in channels where Telegram may suppress chosen_inline_result!).
+    # Uncached tracks and lyrics use InlineQueryResultArticle with a loading button.
+    results: list[InlineQueryResultArticle | InlineQueryResultCachedAudio] = []
+    for t in tracks:
+        is_cached = t.key in cached_keys
+        if not is_lyrics_mode and is_cached:
             cached = await db.get_cached(t.key)
             if cached:
-                cached_results.append(
+                results.append(
                     InlineQueryResultCachedAudio(
                         id=f"c:{t.key}"[:64],
                         audio_file_id=cached.file_id,
                     )
                 )
-        if len(cached_results) == len(tracks):
-            await query.answer(results=cached_results, cache_time=15, is_personal=True)
-            return
+                continue
 
-    # Otherwise return ALL InlineQueryResultArticle (never mix audio + article in one response!)
-    articles: list[InlineQueryResultArticle] = []
-    for t in tracks:
-        is_cached = t.key in cached_keys
-        description = _build_inline_description(t, is_cached, lyrics_mode=is_lyrics_mode)
+        description = _build_inline_description(t, is_cached=False, lyrics_mode=is_lyrics_mode)
         if is_lyrics_mode:
             result_id = f"{mode}:{t.key}"[:64]
             loading_text = f"📝 Ищу текст <b>{escape_html(t.display_title)}</b>..."
         else:
             result_id = t.key[:64]
-            loading_text = (
-                f"⏳ Загружаю <b>{escape_html(t.display_title)}</b>..."
-                if not is_cached
-                else f"⚡️ Отправляю <b>{escape_html(t.display_title)}</b>..."
-            )
-        articles.append(
+            loading_text = f"⏳ Загружаю <b>{escape_html(t.display_title)}</b>..."
+        results.append(
             InlineQueryResultArticle(
                 id=result_id,
                 title=t.title_with_badge[:128],
@@ -224,7 +217,7 @@ async def handle_inline_query(
             )
         )
 
-    await query.answer(results=articles, cache_time=30, is_personal=True)
+    await query.answer(results=results, cache_time=5, is_personal=True)
 
 
 async def _fulfill_inline_message(
@@ -359,8 +352,18 @@ async def handle_chosen_inline_result(
         return
 
     if not chosen.inline_message_id:
-        logger.debug("chosen_inline_result without inline_message_id for %s", result_id)
+        logger.warning(
+            "chosen_inline_result without inline_message_id for %s (user=%s)",
+            result_id,
+            chosen.from_user.id,
+        )
         return
+
+    logger.info(
+        "chosen_inline_result id=%s user=%s has_inline_msg=True",
+        result_id,
+        chosen.from_user.id,
+    )
 
     # Lyrics mode (prefers synced LRC timeline, falls back to plain lyrics)
     if result_id.startswith(("lyrics:", "lrc:")):
