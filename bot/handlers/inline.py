@@ -22,7 +22,7 @@ from bot.cache.db import TrackCacheDB
 from bot.config import Settings
 from bot.models import TrackInfo
 from bot.services.downloader import DownloadError
-from bot.services.http_server import AUDIO_URL_MAX_DURATION_SEC, build_audio_url
+from bot.services.http_server import AUDIO_URL_MAX_DURATION_SEC, AudioHTTPServer, build_audio_url
 from bot.services.lyrics import LyricsService
 from bot.services.pipeline import AudioPipeline, CooldownError
 from bot.services.search import MusicSearchService
@@ -88,6 +88,7 @@ async def handle_inline_query(
     db: TrackCacheDB,
     search: MusicSearchService,
     settings: Settings,
+    http_server: AudioHTTPServer | None = None,
 ) -> None:
     if settings.bot_mode == "ONLY_MESSAGE":
         msg = "Включен режим INLINE, я работаю только в ЛС."
@@ -191,6 +192,9 @@ async def handle_inline_query(
     # automatically in ANY channel, group, or DM with zero buttons and zero admin rights.
     # Otherwise fall back to InlineQueryResultArticle (chosen_inline_result / channel_post / button).
     audio_ext = "mp3" if settings.audio_format == "mp3" else "m4a"
+    public_url = (
+        http_server.public_base_url if http_server is not None else settings.public_base_url
+    )
     results: list[
         InlineQueryResultArticle | InlineQueryResultAudio | InlineQueryResultCachedAudio
     ] = []
@@ -209,15 +213,14 @@ async def handle_inline_query(
 
         if (
             not is_lyrics_mode
-            and settings.has_public_url
-            and settings.public_base_url is not None
+            and public_url
             and (t.duration_s == 0 or t.duration_s <= AUDIO_URL_MAX_DURATION_SEC)
         ):
             results.append(
                 InlineQueryResultAudio(
                     id=f"u:{t.key}"[:64],
                     audio_url=build_audio_url(
-                        settings.public_base_url,
+                        public_url,
                         t.key,
                         settings.signing_secret,
                         ext=audio_ext,

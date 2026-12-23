@@ -52,3 +52,32 @@ async def test_health_and_forbidden_signature() -> None:
         token = encode_track_token("sp:1234567890123456789012")
         bad = await client.get(f"/audio/{token}.m4a?sig=invalid")
         assert bad.status == 403
+
+
+async def test_quick_tunnel_url_discovery() -> None:
+    from aiohttp import web
+
+    async def _quicktunnel(_request: web.Request) -> web.Response:
+        return web.json_response({"hostname": "alpha-beta-gamma.trycloudflare.com"})
+
+    fake_cf = web.Application()
+    fake_cf.router.add_get("/quicktunnel", _quicktunnel)
+    async with TestServer(fake_cf) as cf_server:
+        metrics_url = str(cf_server.make_url("")).rstrip("/")
+        settings = Settings(
+            bot_token="1:abc",
+            cloudflared_metrics_url=metrics_url,
+            _env_file=None,
+        )
+        assert settings.has_public_url is True
+        srv = AudioHTTPServer(
+            settings=settings,
+            bot=MagicMock(),
+            db=MagicMock(),
+            pipeline=MagicMock(),
+            downloader=MagicMock(),
+        )
+        assert srv.public_base_url is None
+        discovered = await srv.refresh_quick_tunnel_url()
+        assert discovered == "https://alpha-beta-gamma.trycloudflare.com"
+        assert srv.public_base_url == "https://alpha-beta-gamma.trycloudflare.com"

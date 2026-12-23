@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     proxy_url: str | None = None
     # Optional public HTTPS audio_url server (for automatic inline audio in any channel)
     public_base_url: str | None = None
+    # Optional Cloudflare Quick Tunnel metrics endpoint (e.g. http://cloudflared:20241)
+    # to auto-discover ephemeral *.trycloudflare.com URLs without a domain or account.
+    cloudflared_metrics_url: str | None = None
     http_host: str = "0.0.0.0"
     http_port: int = Field(default=8080, ge=1, le=65535)
     audio_url_secret: str | None = None
@@ -79,6 +82,7 @@ class Settings(BaseSettings):
         "ytdlp_cookies_file",
         "proxy_url",
         "public_base_url",
+        "cloudflared_metrics_url",
         "audio_url_secret",
         mode="before",
     )
@@ -88,7 +92,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("public_base_url", mode="after")
+    @field_validator("public_base_url", "cloudflared_metrics_url", mode="after")
     @classmethod
     def _strip_trailing_slash(cls, value: str | None) -> str | None:
         if value is None:
@@ -105,7 +109,7 @@ class Settings(BaseSettings):
 
     @property
     def has_public_url(self) -> bool:
-        return bool(self.public_base_url)
+        return bool(self.public_base_url or self.cloudflared_metrics_url)
 
     @property
     def signing_secret(self) -> bytes:

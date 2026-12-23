@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from aiohttp import web
+from aiohttp import ClientSession, ClientTimeout, web
 from aiogram import Bot
 from aiogram.types import FSInputFile
 
@@ -86,6 +86,12 @@ class AudioHTTPServer:
         self._inflight: dict[str, asyncio.Task[_PreparedFile]] = {}
         self._warm_files: dict[str, _PreparedFile] = {}
         self._bg_tasks: set[asyncio.Task[None]] = set()
+        self._public_base_url: str | None = settings.public_base_url
+        self._tunnel_poll_task: asyncio.Task[None] | None = None
+
+    @property
+    def public_base_url(self) -> str | None:
+        return self._public_base_url
 
     def build_app(self) -> web.Application:
         app = web.Application()
@@ -100,14 +106,27 @@ class AudioHTTPServer:
         site = web.TCPSite(runner, host=self._settings.http_host, port=self._settings.http_port)
         await site.start()
         self._runner = runner
-        logger.info(
-            "Audio HTTP server listening on http://%s:%d (public=%s)",
-            self._settings.http_host,
-            self._settings.http_port,
-            self._settings.public_base_url,
-        )
+        if self._settings.public_base_url:
+            logger.info(
+                "Audio HTTP server listening on http://%s:%d (public=%s)",
+                self._settings.http_host,
+                self._settings.http_port,
+                self._settings.public_base_url,
+            )
+        elif self._settings.cloudflared_metrics_url:
+            logger.info(
+                "Audio HTTP server listening on http://%s:%d (auto-discovering Quick Tunnel from %s/quicktunnel)",
+                self._settings.http_host,
+                self._settings.http_port,
+                self._settings.cloudflared_metrics_url,
+            )
+            await self.refresh_quick_tunnel_url()
+            self._tunnel_poll_task = asyncio.create_task(self._poll_quick_tunnel())
 
     async def close(self) -> None:
+        if self._tunnel_poll_task is not None:
+            self._tunnel_poll_task.cancel()
+            self._tunnel_poll_task = None
         for task in list(self._bg_tasks):
             task.cancel()
         self._bg_tasks.clear()
@@ -117,6 +136,36 @@ class AudioHTTPServer:
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None
+
+    async def refresh_quick_tunnel_url(self) -> str | None:
+        """Query cloudflared's /quicktunnel metrics endpoint and update public_base_url."""
+        base = self._settings.cloudflared_metrics_url
+        if not base:
+            return self._public_base_url
+        url = f"{base}/quicktunnel"
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=3.0)) as session:
+                async with session.get(url) as resp:
+                    if resp.status != 200:
+                        return self._public_base_url
+                    data = await resp.json()
+            hostname = str(data.get("hostname") or "").strip().rstrip("/")
+            if hostname:
+                new_url = hostname if hostname.startswith("http") else f"https://{hostname}"
+                if new_url != self._public_base_url:
+                    self._public_base_url = new_url
+                    logger.info("Cloudflare Quick Tunnel active: %s", new_url)
+                return self._public_base_url
+        except Exception as exc:
+            logger.debug("Quick Tunnel poll failed (%s): %s", url, exc)
+        return self._public_base_url
+
+    async def _poll_quick_tunnel(self) -> None:
+        while True:
+            # Poll fast until first URL arrives, then every 15s to catch cloudflared restarts
+            interval = 2.0 if not self._public_base_url else 15.0
+            await asyncio.sleep(interval)
+            await self.refresh_quick_tunnel_url()
 
     async def _handle_health(self, _request: web.Request) -> web.Response:
         return web.json_response({"status": "ok"})

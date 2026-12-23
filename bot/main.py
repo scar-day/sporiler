@@ -96,6 +96,7 @@ async def run() -> None:
             lyrics=lyrics,
             downloader=downloader,
             pipeline=pipeline,
+            http_server=http_server,
             allowed_updates=dp.resolve_used_update_types(),
         )
     finally:

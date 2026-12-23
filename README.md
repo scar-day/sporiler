@@ -179,6 +179,7 @@ docker compose up -d
 | `YTDLP_COOKIES_FILE` | - | Путь к `cookies.txt` для YouTube (копируется на время задачи, оригинал не перезаписывается) |
 | `PROXY_URL` | - | Опциональный прокси (`http://...` или `socks5://...`) |
 | `PUBLIC_BASE_URL` | - | Опциональный HTTPS URL для `audio_url` (авторабота в любых каналах без кнопок и админки) |
+| `CLOUDFLARED_METRICS_URL` | - | Автоподхват `*.trycloudflare.com` из `cloudflared` (без домена и аккаунта, например `http://cloudflared:20241`) |
 | `HTTP_HOST` | `0.0.0.0` | Адрес встроенного HTTP-сервера для `audio_url` |
 | `HTTP_PORT` | `8080` | Порт встроенного HTTP-сервера |
 | `AUDIO_URL_SECRET` | *(из токена)* | Секрет HMAC-подписи ссылок `/audio/...` |
@@ -201,8 +202,12 @@ docker compose up -d
 
 В каналах Telegram не отправляет `chosen_inline_result` для анонимных постов. Чтобы новые треки отправлялись автоматически вообще в любых каналах без кнопок и без добавления бота в админы:
 
-1. Пробрось порт `8080` контейнера наружу по HTTPS (например через **Cloudflare Tunnel**: `cloudflared` -> `http://sporiler:8080`, или Nginx/Caddy с Let's Encrypt).
-2. Укажи в `.env`:
+1. **Без своего домена (Cloudflare Quick Tunnel):** добавь sidecar `cloudflared` с `--metrics 0.0.0.0:20241 --url http://sporiler:8080` и укажи в `.env`:
+   ```env
+   CLOUDFLARED_METRICS_URL=http://cloudflared:20241
+   ```
+   Бот сам подхватит `https://*.trycloudflare.com` через `/quicktunnel` (и обновит его при рестарте `cloudflared`).
+2. **Со своим доменом:** пробрось порт `8080` наружу по HTTPS (Cloudflare Named Tunnel или Nginx/Caddy) и укажи в `.env`:
    ```env
    PUBLIC_BASE_URL=https://sporiler.example.com
    ```
