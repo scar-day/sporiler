@@ -12,6 +12,7 @@ from bot.cache.db import TrackCacheDB
 from bot.config import Settings
 from bot.handlers import chat, inline
 from bot.services.downloader import FastAudioDownloader
+from bot.services.http_server import AudioHTTPServer
 from bot.services.lyrics import LyricsService
 from bot.services.pipeline import AudioPipeline
 from bot.services.search import MusicSearchService
@@ -53,6 +54,7 @@ async def run() -> None:
     lyrics = LyricsService(search.http, search.ytmusic, search.executor)
     downloader = FastAudioDownloader(settings, search, lyrics=lyrics)
     pipeline = AudioPipeline(settings, db, search, downloader)
+    http_server: AudioHTTPServer | None = None
 
     try:
         me = await bot.get_me()
@@ -78,8 +80,11 @@ async def run() -> None:
         else:
             logger.warning(
                 "STORAGE_CHANNEL_ID is NOT set! Private DM downloads work, "
-                "but inline downloads of uncached tracks require a private storage channel."
+                "but inline downloads of uncached tracks require a private storage channel or PUBLIC_BASE_URL."
             )
+        if settings.has_public_url:
+            http_server = AudioHTTPServer(settings, bot, db, pipeline, downloader)
+            await http_server.start()
         logger.info("==================================================")
 
         await bot.delete_webhook(drop_pending_updates=True)
@@ -95,6 +100,8 @@ async def run() -> None:
         )
     finally:
         logger.info("Shutting down Sporiler...")
+        if http_server is not None:
+            await http_server.close()
         await search.close()
         downloader.close()
         await db.close()

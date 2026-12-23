@@ -11,6 +11,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineQuery,
     InlineQueryResultArticle,
+    InlineQueryResultAudio,
     InlineQueryResultCachedAudio,
     InputMediaAudio,
     InputTextMessageContent,
@@ -21,6 +22,7 @@ from bot.cache.db import TrackCacheDB
 from bot.config import Settings
 from bot.models import TrackInfo
 from bot.services.downloader import DownloadError
+from bot.services.http_server import AUDIO_URL_MAX_DURATION_SEC, build_audio_url
 from bot.services.lyrics import LyricsService
 from bot.services.pipeline import AudioPipeline, CooldownError
 from bot.services.search import MusicSearchService
@@ -183,10 +185,15 @@ async def handle_inline_query(
     # Check which tracks are already cached in Telegram
     cached_keys = set() if is_lyrics_mode else await db.get_cached_keys([t.key for t in tracks])
 
-    # Return native CachedAudio directly for cached tracks (zero placeholder, instant send,
-    # works even in channels where Telegram may suppress chosen_inline_result!).
-    # Uncached tracks and lyrics use InlineQueryResultArticle with a loading button.
-    results: list[InlineQueryResultArticle | InlineQueryResultCachedAudio] = []
+    # Return native CachedAudio directly for cached tracks (zero placeholder, instant send).
+    # For uncached tracks when PUBLIC_BASE_URL is configured (and track <= 10 min so it fits
+    # Telegram's 20 MB / ~15s audio_url fetch limits), return InlineQueryResultAudio so it works
+    # automatically in ANY channel, group, or DM with zero buttons and zero admin rights.
+    # Otherwise fall back to InlineQueryResultArticle (chosen_inline_result / channel_post / button).
+    audio_ext = "mp3" if settings.audio_format == "mp3" else "m4a"
+    results: list[
+        InlineQueryResultArticle | InlineQueryResultAudio | InlineQueryResultCachedAudio
+    ] = []
     for t in tracks:
         is_cached = t.key in cached_keys
         if not is_lyrics_mode and is_cached:
@@ -199,6 +206,28 @@ async def handle_inline_query(
                     )
                 )
                 continue
+
+        if (
+            not is_lyrics_mode
+            and settings.has_public_url
+            and settings.public_base_url is not None
+            and (t.duration_s == 0 or t.duration_s <= AUDIO_URL_MAX_DURATION_SEC)
+        ):
+            results.append(
+                InlineQueryResultAudio(
+                    id=f"u:{t.key}"[:64],
+                    audio_url=build_audio_url(
+                        settings.public_base_url,
+                        t.key,
+                        settings.signing_secret,
+                        ext=audio_ext,
+                    ),
+                    title=t.title_with_badge[:128],
+                    performer=(t.artist[:128] or None),
+                    audio_duration=t.duration_s or None,
+                )
+            )
+            continue
 
         description = _build_inline_description(t, is_cached=False, lyrics_mode=is_lyrics_mode)
         if is_lyrics_mode:
@@ -381,10 +410,10 @@ async def handle_chosen_inline_result(
     if result_id in ("empty", "yt_hint", "only_message"):
         return
 
-    # If Telegram already sent a CachedAudio result directly, just record history
-    if result_id.startswith("c:"):
+    # If Telegram already sent a CachedAudio or audio_url result directly, just record history
+    if result_id.startswith(("c:", "u:")):
         track_key = result_id[2:]
-        cached = await db.get_cached(track_key, increment_hit=True)
+        cached = await db.get_cached(track_key, increment_hit=result_id.startswith("c:"))
         if cached:
             await db.record_history(chosen.from_user.id, cached.track_key)
         return

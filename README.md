@@ -178,6 +178,10 @@ docker compose up -d
 | `TEMP_DIR` | `./tmp` | Папка для временных файлов (чистится после загрузки) |
 | `YTDLP_COOKIES_FILE` | - | Путь к `cookies.txt` для YouTube (копируется на время задачи, оригинал не перезаписывается) |
 | `PROXY_URL` | - | Опциональный прокси (`http://...` или `socks5://...`) |
+| `PUBLIC_BASE_URL` | - | Опциональный HTTPS URL для `audio_url` (авторабота в любых каналах без кнопок и админки) |
+| `HTTP_HOST` | `0.0.0.0` | Адрес встроенного HTTP-сервера для `audio_url` |
+| `HTTP_PORT` | `8080` | Порт встроенного HTTP-сервера |
+| `AUDIO_URL_SECRET` | *(из токена)* | Секрет HMAC-подписи ссылок `/audio/...` |
 | `LOG_LEVEL` | `INFO` | Уровень логирования |
 
 ---
@@ -192,6 +196,17 @@ docker compose up -d
 - Либо укажи свой `PROXY_URL`.
 
 > `cookies.txt` и `.env` уже добавлены в `.gitignore` - никогда не коммить их в репозиторий.
+
+### Автозагрузка в любых каналах без кликов (`PUBLIC_BASE_URL`)
+
+В каналах Telegram не отправляет `chosen_inline_result` для анонимных постов. Чтобы новые треки отправлялись автоматически вообще в любых каналах без кнопок и без добавления бота в админы:
+
+1. Пробрось порт `8080` контейнера наружу по HTTPS (например через **Cloudflare Tunnel**: `cloudflared` -> `http://sporiler:8080`, или Nginx/Caddy с Let's Encrypt).
+2. Укажи в `.env`:
+   ```env
+   PUBLIC_BASE_URL=https://sporiler.example.com
+   ```
+3. Бот автоматически поднимет встроенный `aiohttp` сервер с HMAC-подписанными ссылками `/audio/{token}.m4a?sig=...` (плюс `/health`) и для треков до 10 мин будет возвращать `InlineQueryResultAudio` (лимит Telegram `audio_url` - 20 МБ и ~15 сек). Более длинные треки автоматически идут через `STORAGE_CHANNEL_ID`.
 
 ---
 

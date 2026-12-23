@@ -5,6 +5,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    # Опционально: открой порт при использовании PUBLIC_BASE_URL (Cloudflare Tunnel / Nginx)
+    # ports:
+    #   - "8080:8080"
     volumes:
       - sporiler_data:/app/data
       # Опционально: проброс cookies.txt для YouTube (только чтение)

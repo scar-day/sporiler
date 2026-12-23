@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Literal
 
@@ -51,6 +52,11 @@ class Settings(BaseSettings):
     audio_format: Literal["m4a_fast", "mp3"] = "m4a_fast"
     ytdlp_cookies_file: Path | None = None
     proxy_url: str | None = None
+    # Optional public HTTPS audio_url server (for automatic inline audio in any channel)
+    public_base_url: str | None = None
+    http_host: str = "0.0.0.0"
+    http_port: int = Field(default=8080, ge=1, le=65535)
+    audio_url_secret: str | None = None
     log_level: str = "INFO"
 
     @field_validator("bot_mode", mode="before")
@@ -72,6 +78,8 @@ class Settings(BaseSettings):
         "spotify_client_secret",
         "ytdlp_cookies_file",
         "proxy_url",
+        "public_base_url",
+        "audio_url_secret",
         mode="before",
     )
     @classmethod
@@ -80,6 +88,13 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("public_base_url", mode="after")
+    @classmethod
+    def _strip_trailing_slash(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip().rstrip("/") or None
+
     @property
     def has_spotify_credentials(self) -> bool:
         return bool(self.spotify_client_id and self.spotify_client_secret)
@@ -87,6 +102,16 @@ class Settings(BaseSettings):
     @property
     def has_storage_channel(self) -> bool:
         return self.storage_channel_id is not None
+
+    @property
+    def has_public_url(self) -> bool:
+        return bool(self.public_base_url)
+
+    @property
+    def signing_secret(self) -> bytes:
+        if self.audio_url_secret:
+            return self.audio_url_secret.encode("utf-8")
+        return hashlib.sha256(f"{self.bot_token}:audio_url".encode("utf-8")).digest()
 
     @property
     def max_file_size_bytes(self) -> int:

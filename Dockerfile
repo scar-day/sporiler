@@ -45,6 +45,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
 
 USER appuser
 
+EXPOSE 8080
+
 VOLUME ["/app/data"]
 
 CMD ["python", "-m", "bot.main"]
