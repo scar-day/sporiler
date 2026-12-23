@@ -17,6 +17,8 @@ def embed_audio_tags(
     track: TrackInfo,
     cover_path: Path | None = None,
     lyrics_text: str | None = None,
+    *,
+    title_override: str | None = None,
 ) -> None:
     """Embed rich metadata (title, artist, album, year, genre, explicit flag, cover, lyrics).
 
@@ -26,9 +28,9 @@ def embed_audio_tags(
         ext_lower = ext.lower()
         cover_bytes = cover_path.read_bytes() if cover_path and cover_path.exists() else None
         if ext_lower == "m4a":
-            _tag_mp4(audio_path, track, cover_bytes, lyrics_text)
+            _tag_mp4(audio_path, track, cover_bytes, lyrics_text, title_override=title_override)
         elif ext_lower == "mp3":
-            _tag_mp3(audio_path, track, cover_bytes, lyrics_text)
+            _tag_mp3(audio_path, track, cover_bytes, lyrics_text, title_override=title_override)
     except Exception as exc:
         logger.debug("Failed to embed tags into %s: %s", audio_path.name, exc)
 
@@ -38,9 +40,11 @@ def _tag_mp4(
     track: TrackInfo,
     cover_bytes: bytes | None,
     lyrics_text: str | None,
+    *,
+    title_override: str | None = None,
 ) -> None:
     mp4 = MP4(str(audio_path))
-    mp4["\xa9nam"] = [track.title]
+    mp4["\xa9nam"] = [title_override or track.title]
     if track.artist:
         mp4["\xa9ART"] = [track.artist]
     if track.album:
@@ -71,13 +75,15 @@ def _tag_mp3(
     track: TrackInfo,
     cover_bytes: bytes | None,
     lyrics_text: str | None,
+    *,
+    title_override: str | None = None,
 ) -> None:
     try:
         tags = ID3(str(audio_path))
     except ID3NoHeaderError:
         tags = ID3()
 
-    tags.add(TIT2(encoding=3, text=track.title))
+    tags.add(TIT2(encoding=3, text=title_override or track.title))
     if track.artist:
         tags.add(TPE1(encoding=3, text=track.artist))
     if track.album:

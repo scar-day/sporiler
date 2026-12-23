@@ -18,6 +18,7 @@ from bot.models import DownloadedAudio, TrackInfo
 from bot.services.downloader import DownloadError, FastAudioDownloader
 from bot.services.pipeline import AudioPipeline
 from bot.utils.formatting import safe_filename
+from bot.utils.tagging import embed_audio_tags
 
 logger = logging.getLogger(__name__)
 
@@ -191,11 +192,12 @@ class AudioHTTPServer:
             logger.exception("Unexpected error in audio_url for %s: %s", track_key, exc)
             raise web.HTTPInternalServerError(text="Internal error") from exc
 
-        dl_name = f"{safe_filename(track.display_title)}.{prepared.ext}"
+        # Omit filename in Content-Disposition: Telegram prefers filename over ID3/inline
+        # title/performer for non-standard audio_url responses (showing "Artist - Title.m4a").
         headers = {
             "Content-Type": prepared.content_type,
             "Content-Length": str(prepared.size),
-            "Content-Disposition": f'inline; filename="{dl_name}"',
+            "Content-Disposition": "inline",
             "Accept-Ranges": "bytes",
             "Cache-Control": "public, max-age=300",
         }
@@ -240,6 +242,14 @@ class AudioHTTPServer:
 
         # 2. Download fresh audio (no cooldown check here: Telegram fetches anonymously!)
         downloaded = await self._pipeline.download_direct(track, user_id=None)
+        # Telegram's InlineQueryResultAudio spec expects MP3 so it reliably renders
+        # ID3 title, performer, duration, and embedded cover art.
+        if downloaded.ext != "mp3":
+            mp3_path = await self._transcode_to_mp3(downloaded, track)
+            if mp3_path is not None:
+                downloaded.path = mp3_path
+                downloaded.ext = "mp3"
+
         prepared = self._register_warm(
             track.key, downloaded.path, downloaded.ext, downloaded.path.parent
         )
@@ -251,6 +261,61 @@ class AudioHTTPServer:
             bg.add_done_callback(self._bg_tasks.discard)
 
         return prepared
+
+    async def _transcode_to_mp3(self, downloaded: DownloadedAudio, track: TrackInfo) -> Path | None:
+        mp3_path = downloaded.path.with_suffix(".mp3")
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-i",
+                str(downloaded.path),
+                "-vn",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "192k",
+                "-id3v2_version",
+                "3",
+                str(mp3_path),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await proc.communicate()
+            if proc.returncode != 0 or not mp3_path.exists():
+                logger.warning(
+                    "MP3 transcode for audio_url failed (%s): %s",
+                    track.key,
+                    stderr.decode(errors="ignore").strip(),
+                )
+                return None
+            # Re-embed rich ID3v2.3 tags (with explicit badge in TIT2 + cover art)
+            # Copy existing lyrics from the downloaded m4a if present
+            lyrics_text: str | None = None
+            try:
+                from mutagen.mp4 import MP4
+
+                src_mp4 = MP4(str(downloaded.path))
+                lyr = src_mp4.get("\xa9lyr")
+                if lyr:
+                    lyrics_text = str(lyr[0])
+            except Exception:
+                pass
+            embed_audio_tags(
+                mp3_path,
+                "mp3",
+                track,
+                downloaded.cover_path,
+                lyrics_text,
+                title_override=track.title_with_badge,
+            )
+            downloaded.path.unlink(missing_ok=True)
+            return mp3_path
+        except Exception as exc:
+            logger.warning("MP3 transcode error for %s: %s", track.key, exc)
+            return None
 
     def _register_warm(
         self, track_key: str, path: Path, ext: str, cleanup_dir: Path

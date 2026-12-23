@@ -191,7 +191,6 @@ async def handle_inline_query(
     # Telegram's 20 MB / ~15s audio_url fetch limits), return InlineQueryResultAudio so it works
     # automatically in ANY channel, group, or DM with zero buttons and zero admin rights.
     # Otherwise fall back to InlineQueryResultArticle (chosen_inline_result / channel_post / button).
-    audio_ext = "mp3" if settings.audio_format == "mp3" else "m4a"
     public_url = (
         http_server.public_base_url if http_server is not None else settings.public_base_url
     )
@@ -223,7 +222,7 @@ async def handle_inline_query(
                         public_url,
                         t.key,
                         settings.signing_secret,
-                        ext=audio_ext,
+                        ext="mp3",
                     ),
                     title=t.title_with_badge[:128],
                     performer=(t.artist[:128] or None),
