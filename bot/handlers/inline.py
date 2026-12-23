@@ -34,10 +34,13 @@ logger = logging.getLogger(__name__)
 router = Router(name="inline")
 
 
-def _loading_markup() -> InlineKeyboardMarkup:
-    # Required by Telegram so chosen_inline_result includes inline_message_id!
+def _loading_markup(result_id: str) -> InlineKeyboardMarkup:
+    # Required by Telegram so chosen_inline_result includes inline_message_id.
+    # Also acts as a 1-tap fallback trigger in channels where Telegram suppresses chosen_inline_result!
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="⏳ Загрузка...", callback_data="noop")]]
+        inline_keyboard=[
+            [InlineKeyboardButton(text="⏳ Загрузка...", callback_data=f"in:{result_id}"[:64])]
+        ]
     )
 
 
@@ -213,7 +216,7 @@ async def handle_inline_query(
                     message_text=loading_text,
                     parse_mode="HTML",
                 ),
-                reply_markup=_loading_markup(),
+                reply_markup=_loading_markup(result_id),
             )
         )
 
@@ -387,6 +390,42 @@ async def handle_chosen_inline_result(
     )
 
 
+@router.callback_query(F.data.startswith("in:"))
+async def handle_inline_trigger_callback(
+    callback: CallbackQuery,
+    bot: Bot,
+    pipeline: AudioPipeline,
+    lyrics: LyricsService,
+    settings: Settings,
+) -> None:
+    if settings.bot_mode == "ONLY_MESSAGE":
+        await callback.answer("Включен режим INLINE, я работаю только в ЛС.", show_alert=True)
+        return
+    if not callback.inline_message_id or not callback.data:
+        await callback.answer("Недоступно", show_alert=True)
+        return
+    result_id = callback.data[3:]
+    await callback.answer("Загружаю...")
+    if result_id.startswith(("lyrics:", "lrc:")):
+        _, track_key = result_id.split(":", 1)
+        await _fulfill_inline_lyrics(
+            bot=bot,
+            inline_message_id=callback.inline_message_id,
+            track_key=track_key,
+            pipeline=pipeline,
+            lyrics=lyrics,
+        )
+        return
+    await _fulfill_inline_message(
+        bot=bot,
+        inline_message_id=callback.inline_message_id,
+        track_key=result_id,
+        user_id=callback.from_user.id,
+        pipeline=pipeline,
+        settings=settings,
+    )
+
+
 @router.callback_query(F.data == "noop")
 async def handle_noop_callback(callback: CallbackQuery) -> None:
     await callback.answer()
@@ -411,7 +450,7 @@ async def handle_retry_callback(
         bot,
         callback.inline_message_id,
         "⏳ Повторяю загрузку трека...",
-        reply_markup=_loading_markup(),
+        reply_markup=_loading_markup(track_key),
     )
     await _fulfill_inline_message(
         bot=bot,
