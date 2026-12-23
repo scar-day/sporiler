@@ -14,6 +14,7 @@ from aiogram.types import (
     InlineQueryResultCachedAudio,
     InputMediaAudio,
     InputTextMessageContent,
+    Message,
 )
 
 from bot.cache.db import TrackCacheDB
@@ -225,18 +226,28 @@ async def handle_inline_query(
 
 async def _fulfill_inline_message(
     bot: Bot,
-    inline_message_id: str,
+    inline_message_id: str | None,
     track_key: str,
-    user_id: int,
+    user_id: int | None,
     pipeline: AudioPipeline,
     settings: Settings,
+    *,
+    chat_id: int | None = None,
+    message_id: int | None = None,
 ) -> None:
+    target_kwargs: dict[str, object] = (
+        {"inline_message_id": inline_message_id}
+        if inline_message_id
+        else {"chat_id": chat_id, "message_id": message_id}
+    )
     track = await pipeline.get_track_info(track_key)
     if track is None:
         await _safe_edit_text(
             bot,
             inline_message_id,
             "⚠️ Не удалось найти данные трека. Попробуй выполнить поиск ещё раз.",
+            chat_id=chat_id,
+            message_id=message_id,
         )
         return
 
@@ -248,7 +259,7 @@ async def _fulfill_inline_message(
             performer=track.artist or None,
             duration=resolved.cached.duration_s or track.duration_s or None,
         )
-        await bot.edit_message_media(inline_message_id=inline_message_id, media=media)
+        await bot.edit_message_media(media=media, **target_kwargs)  # type: ignore[arg-type]
         await pipeline.cleanup_storage_message(bot, resolved.storage_message_id)
     except CooldownError as exc:
         await _safe_edit_text(
@@ -256,6 +267,8 @@ async def _fulfill_inline_message(
             inline_message_id,
             f"⏳ <b>{escape_html(track.display_title)}</b>\n<i>{escape_html(str(exc))}</i>",
             reply_markup=_retry_markup(track_key),
+            chat_id=chat_id,
+            message_id=message_id,
         )
     except DownloadError as exc:
         logger.warning("Inline download failed for %s: %s", track_key, exc)
@@ -264,6 +277,8 @@ async def _fulfill_inline_message(
             inline_message_id,
             f"❌ Не удалось загрузить <b>{escape_html(track.display_title)}</b>\n<i>{escape_html(str(exc))}</i>",
             reply_markup=_retry_markup(track_key),
+            chat_id=chat_id,
+            message_id=message_id,
         )
     except TelegramBadRequest as exc:
         logger.warning("Telegram edit_message_media failed for %s: %s", track_key, exc)
@@ -273,6 +288,8 @@ async def _fulfill_inline_message(
                 inline_message_id,
                 f"❌ Ошибка отправки <b>{escape_html(track.display_title)}</b>",
                 reply_markup=_retry_markup(track_key),
+                chat_id=chat_id,
+                message_id=message_id,
             )
     except Exception as exc:
         logger.exception("Unexpected error fulfilling inline track %s: %s", track_key, exc)
@@ -281,21 +298,31 @@ async def _fulfill_inline_message(
             inline_message_id,
             f"❌ Внутренняя ошибка при загрузке <b>{escape_html(track.display_title)}</b>",
             reply_markup=_retry_markup(track_key),
+            chat_id=chat_id,
+            message_id=message_id,
         )
 
 
 async def _safe_edit_text(
     bot: Bot,
-    inline_message_id: str,
+    inline_message_id: str | None,
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
+    *,
+    chat_id: int | None = None,
+    message_id: int | None = None,
 ) -> None:
+    target_kwargs: dict[str, object] = (
+        {"inline_message_id": inline_message_id}
+        if inline_message_id
+        else {"chat_id": chat_id, "message_id": message_id}
+    )
     try:
         await bot.edit_message_text(
-            inline_message_id=inline_message_id,
             text=text,
             parse_mode="HTML",
             reply_markup=reply_markup,
+            **target_kwargs,  # type: ignore[arg-type]
         )
     except Exception as exc:
         logger.debug("Failed to edit inline status message: %s", exc)
@@ -303,11 +330,13 @@ async def _safe_edit_text(
 
 async def _fulfill_inline_lyrics(
     bot: Bot,
-    inline_message_id: str,
+    inline_message_id: str | None,
     track_key: str,
     *,
     pipeline: AudioPipeline,
     lyrics: LyricsService,
+    chat_id: int | None = None,
+    message_id: int | None = None,
 ) -> None:
     track = await pipeline.get_track_info(track_key)
     if track is None:
@@ -315,6 +344,8 @@ async def _fulfill_inline_lyrics(
             bot,
             inline_message_id,
             "⚠️ Не удалось найти данные трека. Попробуй выполнить поиск ещё раз.",
+            chat_id=chat_id,
+            message_id=message_id,
         )
         return
 
@@ -324,13 +355,17 @@ async def _fulfill_inline_lyrics(
             bot,
             inline_message_id,
             f"😔 Текст для <b>{escape_html(track.display_title)}</b> не найден.",
+            chat_id=chat_id,
+            message_id=message_id,
         )
         return
 
     has_synced = bool(res.synced)
     body = res.synced if has_synced else res.plain
     html_text = format_lyrics_html(track.display_title, body, synced=has_synced)
-    await _safe_edit_text(bot, inline_message_id, html_text)
+    await _safe_edit_text(
+        bot, inline_message_id, html_text, chat_id=chat_id, message_id=message_id
+    )
 
 
 @router.chosen_inline_result()
@@ -387,6 +422,61 @@ async def handle_chosen_inline_result(
         user_id=chosen.from_user.id,
         pipeline=pipeline,
         settings=settings,
+    )
+
+
+@router.channel_post()
+async def handle_inline_channel_post(
+    post: Message,
+    bot: Bot,
+    pipeline: AudioPipeline,
+    lyrics: LyricsService,
+    settings: Settings,
+) -> None:
+    """Auto-fulfill inline posts in channels where the bot is admin.
+
+    Telegram suppresses chosen_inline_result for anonymous/channel sends, so catching
+    channel_post lets us download and edit the message automatically without a button click.
+    """
+    if settings.bot_mode == "ONLY_MESSAGE":
+        return
+    me = await bot.me()
+    if not post.via_bot or post.via_bot.id != me.id:
+        return
+    if not post.reply_markup or not post.reply_markup.inline_keyboard:
+        return
+    first_btn = post.reply_markup.inline_keyboard[0][0]
+    if not first_btn.callback_data or not first_btn.callback_data.startswith("in:"):
+        return
+
+    result_id = first_btn.callback_data[3:]
+    logger.info(
+        "channel_post auto-trigger id=%s chat=%s msg=%s",
+        result_id,
+        post.chat.id,
+        post.message_id,
+    )
+    if result_id.startswith(("lyrics:", "lrc:")):
+        _, track_key = result_id.split(":", 1)
+        await _fulfill_inline_lyrics(
+            bot=bot,
+            inline_message_id=None,
+            track_key=track_key,
+            pipeline=pipeline,
+            lyrics=lyrics,
+            chat_id=post.chat.id,
+            message_id=post.message_id,
+        )
+        return
+    await _fulfill_inline_message(
+        bot=bot,
+        inline_message_id=None,
+        track_key=result_id,
+        user_id=post.from_user.id if post.from_user else None,
+        pipeline=pipeline,
+        settings=settings,
+        chat_id=post.chat.id,
+        message_id=post.message_id,
     )
 
 
